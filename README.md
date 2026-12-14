@@ -6,9 +6,9 @@ Script: [`apple_music_library_fix.py`](apple_music_library_fix.py) (Python 3, st
 
 ## What it does
 
-1. **Backup** — copies `/Users/robert/Music/Music/Music Library.musiclibrary` to `/Users/robert/Music/Music_Backup_<timestamp>/` with `ditto`, then verifies file count and total bytes. Music.app must not be running (use `--quit-music` to quit it automatically). Only the library database bundle is backed up, **not the song files**; the script never moves, edits or deletes audio files (relinking only changes track locations in the database).
+1. **Backup** — copies `/Users/$USER/Music/Music/Music Library.musiclibrary` to `/Users/$USER/Music/Music_Backup_<timestamp>/` with `ditto`, then verifies file count and total bytes. Music.app must not be running (use `--quit-music` to quit it automatically). Only the library database bundle is backed up, **not the song files**; the script never moves, edits or deletes audio files (relinking only changes track locations in the database).
 2. **Scan** — asks Music.app via AppleScript for every file track whose location is `missing value`.
-3. **Search** — indexes audio files under `/Users/robert/Music` (skipping `*.musiclibrary` and `Music_Backup_*`) and matches each missing track by name, artist, album and duration (duration read with Spotlight `mdls`, tolerance 3 s).
+3. **Search** — indexes audio files under `/Users/$USER/Music` (skipping `*.musiclibrary` and `Music_Backup_*`) and matches each missing track by name, artist, album and duration (duration read with Spotlight `mdls`, tolerance 3 s).
 4. **Relink** — sets the track location in Music.app for each match and logs `RELINKED` / `RELINK FAILED`.
 
 Supported formats: mp3, m4a, m4p, m4b, aac, aif, aiff, aifc, wav, caf (Music.app cannot relink flac/ogg).
@@ -26,13 +26,13 @@ Run from any directory; paths are absolute and the log file is written next to t
 
 ```sh
 # Preview: scan and match only; no backup, no changes to Music.app
-python3 /Users/robert/code/local_mac/apple_music_library_fix/apple_music_library_fix.py --dry-run
+python3 /Users/$USER/code/local_mac/apple_music_library_fix/apple_music_library_fix.py --dry-run
 
 # Backup, then relink (quits Music.app first if it is running)
-python3 /Users/robert/code/local_mac/apple_music_library_fix/apple_music_library_fix.py --quit-music
+python3 /Users/$USER/code/local_mac/apple_music_library_fix/apple_music_library_fix.py --quit-music
 
 # Show only close (fuzzy) filename matches; read-only
-python3 /Users/robert/code/local_mac/apple_music_library_fix/apple_music_library_fix.py --print-fuzzy
+python3 /Users/$USER/code/local_mac/apple_music_library_fix/apple_music_library_fix.py --print-fuzzy
 ```
 
 ## Options
@@ -44,7 +44,7 @@ python3 /Users/robert/code/local_mac/apple_music_library_fix/apple_music_library
 | `--skip-backup` | Do not back up the library (not recommended). |
 | `--quit-music` | Quit Music.app automatically before backing up. |
 | `--library PATH` | Library bundle to back up (default: `Music Library.musiclibrary`). |
-| `--search-root PATH` | Folder to search for files; repeatable (default: `/Users/robert/Music`). |
+| `--search-root PATH` | Folder to search for files; repeatable (default: `/Users/$USER/Music`). |
 | `--fuzzy` | Also accept close filename matches when relinking. |
 | `--fuzzy-cutoff N` | Minimum similarity 0–1 for fuzzy matches (default 0.9). |
 | `--print-fuzzy` | Print fuzzy matches for each missing track, then exit (read-only). |
