@@ -26,6 +26,9 @@ Usage:
   python3 internet_fetch_missing.py                                # search + download
   python3 internet_fetch_missing.py --sources soundcloud,youtube   # skip the podcast search
   python3 internet_fetch_missing.py -f                             # re-download existing files
+  python3 internet_fetch_missing.py --links-file links.tsv --links-only
+        # use known URLs (TSV: library track name <TAB> URL, e.g. from mixesdb_search.py)
+        # instead of searching; the length check below still decides whether a file is kept
 
 Needs: Python 3 (standard library), ffmpeg/ffprobe, Music.app, internet access, and
 yt-dlp (brew install yt-dlp) for the soundcloud/youtube sources.
@@ -193,6 +196,30 @@ def best_ytdlp(track, sources):
 
 
 # --------------------------------------------------------------------------- #
+# Known URLs (--links-file)
+# --------------------------------------------------------------------------- #
+def load_links(path):
+    """normalised library track name -> URL, from a TSV 'name<TAB>url' ('#' lines and blanks ignored)."""
+    links = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        name, _, url = line.partition("\t")
+        if name.strip() and url.strip():
+            links[amf.norm(name)] = url.strip()
+    return links
+
+
+def link_match(url):
+    """Match dict for a user-supplied URL; 'source' is the site name (soundcloud, youtube, ...)."""
+    parsed = urllib.parse.urlparse(url)
+    host = parsed.netloc.lower().split(":")[0]
+    parts = host.split(".")
+    return {"source": parts[-2] if len(parts) > 1 else host, "url": url, "score": 1.0,
+            "what": "from links file", "direct": Path(parsed.path).suffix.lower() in AUDIO_EXTS}
+
+
+# --------------------------------------------------------------------------- #
 # Download + verify
 # --------------------------------------------------------------------------- #
 def safe_name(s):
@@ -285,6 +312,10 @@ def main():
                     help="Comma-separated sources to try in order (default: %(default)s).")
     ap.add_argument("--min-seconds", type=int, default=600,
                     help="Skip tracks shorter than this (default 600): mixes/podcasts cannot match them.")
+    ap.add_argument("--links-file", type=Path,
+                    help="TSV 'library track name<TAB>URL': download these URLs instead of searching for those tracks.")
+    ap.add_argument("--links-only", action="store_true",
+                    help="With --links-file: process only the tracks listed there (no searching at all).")
     ap.add_argument("--log-file", type=Path, help="Log file (default: internet_fetch_<timestamp>.log next to the script).")
     args = ap.parse_args()
 
@@ -294,6 +325,10 @@ def main():
         sys.exit(f"Unknown source(s) {bad}; choose from {', '.join(ALL_SOURCES)}")
     if any(s in YTDLP_PREFIX for s in sources) and not shutil.which("yt-dlp"):
         sys.exit("yt-dlp not found (brew install yt-dlp), or use --sources podcast")
+
+    if args.links_only and not args.links_file:
+        sys.exit("--links-only needs --links-file")
+    links = load_links(args.links_file) if args.links_file else {}
 
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     log_file = args.log_file or HERE / f"internet_fetch_{stamp}.log"
@@ -313,6 +348,9 @@ def main():
         lab = amf.label(t)
         dur = t["duration"] or 0
         stem = dest_stem(t)
+        url_given = links.get(amf.norm(t["name"]))
+        if args.links_only and not url_given:
+            continue
         if dur < args.min_seconds:
             counts["too_short"] += 1
             rows.append((t, "TOO SHORT", "", "", f"{dur:.0f}s < --min-seconds"))
@@ -330,9 +368,12 @@ def main():
             rows.append((t, "DUPLICATE", "", "", "same library name as an earlier track"))
             continue
 
-        match = best_episode(t) if "podcast" in sources else None
-        if not match:
-            match = best_ytdlp(t, sources)
+        if url_given:
+            match = link_match(url_given)
+        else:
+            match = best_episode(t) if "podcast" in sources else None
+            if not match:
+                match = best_ytdlp(t, sources)
         if not match:
             log.info("   NO MATCH on %s", ",".join(sources))
             counts["no_match"] += 1
@@ -345,7 +386,7 @@ def main():
             counts["would_download"] += 1
             rows.append((t, "WOULD DOWNLOAD", match["url"], stem, note))
             continue
-        if match["source"] == "podcast":
+        if match["source"] == "podcast" or match.get("direct"):
             path = download_direct(match["url"], args.out / (stem + url_ext(match["url"])))
         else:
             path = download_ytdlp(match["url"], args.out, stem)
@@ -365,7 +406,7 @@ def main():
         rows.append((t, "DOWNLOADED", match["url"], str(path), note))
 
     if not args.dry_run and rows:
-        report = args.out / "internet_matches.tsv"
+        report = args.out / ("internet_matches_links.tsv" if args.links_only else "internet_matches.tsv")
         with report.open("w", encoding="utf-8") as f:
             f.write("persistent_id\tartist\tname\tstatus\turl\tfile\tnote\n")
             for t, status, url, dest, note in rows:
