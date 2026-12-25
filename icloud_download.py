@@ -280,8 +280,8 @@ def main():
     ap.add_argument("--dest", type=Path, default=DEFAULT_DEST, help="Destination folder.")
     ap.add_argument("--dry-run", action="store_true", help="Show the plan per track; change nothing.")
     ap.add_argument("-f", "--force", action="store_true", help="Overwrite existing files in the destination.")
-    ap.add_argument("--timeout", type=int, default=1800,
-                    help="Total seconds to wait for all downloads (default 1800).")
+    ap.add_argument("--timeout", type=int, default=0,
+                    help="Total seconds to wait for all downloads (default 0 = no time limit).")
     ap.add_argument("--log-file", type=Path,
                     default=SCRIPT_DIR / f"icloud_download_{datetime.now():%Y%m%d_%H%M%S}.log")
     args = ap.parse_args()
@@ -361,7 +361,7 @@ def main():
     waiting = {t["pid"]: t for t in todo}
     claimed = set()
     last_sizes = {}
-    deadline = time.time() + args.timeout
+    deadline = time.time() + args.timeout if args.timeout else float("inf")
     while waiting and time.time() < deadline:
         for p, sz, mtime in walk_audio([r for r in DOWNLOAD_ROOTS if r.exists()]):
             if mtime < start or p in claimed:

@@ -13,8 +13,15 @@ A result is accepted only if its title is similar to the library track name AND 
 matches the library track's length (within max(15 s, 2 %)). The file is saved as
 ~/Music/internet_matches/<Artist> - <Name>.<ext> (named after the *library* track so
 apple_music_library_fix.py can relink it by name), then its real duration is verified with
-ffprobe and the file is deleted on mismatch. Downloads that are not a format Music.app can
-play (webm/opus/...) are converted to AAC .m4a.
+ffprobe and the file is deleted on mismatch.
+
+No unnecessary transcoding: audio is downloaded in the best format Music.app can play
+natively (mp3 / m4a-AAC / wav / aiff; highest bitrate wins) and saved as served. yt-dlp only
+copies the stream into an .m4a/.mp3 container (ffmpeg "-c copy"), it does not re-encode.
+Only when a site offers nothing Music.app can play (e.g. only webm/opus) is the audio
+converted, and then losslessly (ALAC in .m4a) so no second lossy generation is added.
+A direct URL to an original file (e.g. an mp3 on archive.org) is downloaded byte-for-byte.
+There are no time limits: searches, downloads and conversions run until they finish.
 
 Commercial releases are not fetched from rippers: tracks shorter than --min-seconds
 (default 600) are skipped, because a mix/podcast cannot match them.
@@ -63,6 +70,10 @@ REQUEST_DELAY_S = 3.2        # the iTunes API allows roughly 20 requests per min
 YTDLP_DELAY_S = 1.0
 AUDIO_EXTS = {".mp3", ".m4a", ".aac", ".wav", ".aif", ".aiff"}   # playable by Music.app
 YTDLP_TEMP_EXTS = {".webm", ".opus", ".ogg", ".mp4", ".mkv", ".flac"}
+# yt-dlp format choice: among natively playable formats take the highest bitrate (-S abr);
+# only if there is none fall back to any audio (which then needs a lossless wrap, see below).
+YTDLP_FORMAT = "bestaudio[ext~='^(m4a|mp3|aac|wav|aiff)$']/bestaudio"
+YTDLP_SORT = "abr"
 ALL_SOURCES = ("podcast", "soundcloud", "mixcloud", "youtube")   # order tried
 YTDLP_PREFIX = {"soundcloud": "scsearch", "youtube": "ytsearch"}   # yt-dlp has no Mixcloud search
 MIXCLOUD_SEARCH = "https://api.mixcloud.com/search/"
@@ -160,11 +171,7 @@ def ytdlp_search(prefix, term, n=8):
     """Return [{'duration', 'title', 'url'}] for a yt-dlp search (no download)."""
     cmd = ["yt-dlp", "--flat-playlist", "--no-warnings", "--ignore-errors", "--socket-timeout", "20",
            "--print", "%(duration)s\t%(title)s\t%(webpage_url)s", f"{prefix}{n}:{term}"]
-    try:
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
-    except subprocess.TimeoutExpired:
-        log.warning("   yt-dlp search timed out for %r", term)
-        return []
+    res = subprocess.run(cmd, capture_output=True, text=True)   # no overall time limit
     out = []
     for line in res.stdout.splitlines():
         parts = line.split("\t")
@@ -293,31 +300,59 @@ def download_direct(url, dest):
 
 
 def download_ytdlp(url, out_dir, stem):
-    """Download best audio with yt-dlp as <stem>.<ext>; convert to .m4a if Music.app cannot play it."""
+    """Download the best natively playable audio with yt-dlp as <stem>.<ext>, without re-encoding.
+
+    Returns (path, how) or (None, None). `how` says what happened to the audio, for the log:
+    "as served" (stream copied into its container) or "lossless ALAC wrap" (site had no format
+    Music.app plays).
+    """
     template = str(out_dir / (stem.replace("%", "%%") + ".%(ext)s"))
     cmd = ["yt-dlp", "--no-warnings", "--no-playlist", "--socket-timeout", "30",
-           "-f", "bestaudio[ext=m4a]/bestaudio[ext=mp3]/bestaudio", "-o", template, url]
+           "-f", YTDLP_FORMAT, "-S", YTDLP_SORT, "-o", template, url]
     res = subprocess.run(cmd, capture_output=True, text=True)
     if res.returncode != 0:
         log.warning("   yt-dlp failed: %s", (res.stderr.strip().splitlines() or ["?"])[-1][:200])
-        return None
+        return None, None
     got = [p for p in out_dir.iterdir()
            if p.name.startswith(stem + ".") and p.suffix.lower() in AUDIO_EXTS | YTDLP_TEMP_EXTS]
     if not got:
         log.warning("   yt-dlp reported success but no file was found")
-        return None
+        return None, None
     path = got[0]
     if path.suffix.lower() in AUDIO_EXTS:
-        return path
+        return path, "as served"
+    # Nothing playable was offered (e.g. only webm/opus). Wrap the decoded audio losslessly (ALAC)
+    # instead of re-encoding it to another lossy codec.
     target = path.with_suffix(".m4a")
     conv = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(path), "-vn",
-                           "-c:a", "aac", "-b:a", "256k", str(target)], capture_output=True, text=True)
+                           "-c:a", "alac", str(target)], capture_output=True, text=True)
     path.unlink(missing_ok=True)
     if conv.returncode != 0:
-        log.warning("   ffmpeg conversion failed: %s", conv.stderr.strip()[-200:])
+        log.warning("   ffmpeg ALAC wrap failed: %s", conv.stderr.strip()[-200:])
         target.unlink(missing_ok=True)
-        return None
-    return target
+        return None, None
+    return target, "lossless ALAC wrap"
+
+
+def describe_audio(path):
+    """'aac 160 kbps' style summary of the first audio stream, for the log."""
+    res = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries",
+                          "stream=codec_name,bit_rate", "-of", "csv=p=0", str(path)],
+                         capture_output=True, text=True)
+    parts = res.stdout.strip().split(",")
+    try:
+        return f"{parts[0]} {int(parts[1]) // 1000} kbps"
+    except (IndexError, ValueError):
+        return parts[0] if parts and parts[0] else "unknown codec"
+
+
+def remove_stale_variants(out_dir, keep):
+    """Delete other-extension files with the same stem as `keep` (a replaced earlier download)."""
+    stem = keep.name[: -len(keep.suffix)] if keep.suffix else keep.name
+    for p in out_dir.iterdir():
+        if p != keep and p.suffix.lower() in AUDIO_EXTS and p.name[: -len(p.suffix)] == stem:
+            log.info("   removing superseded earlier download %s", p.name)
+            p.unlink()
 
 
 def main():
@@ -403,10 +438,11 @@ def main():
             counts["would_download"] += 1
             rows.append((t, "WOULD DOWNLOAD", match["url"], stem, note))
             continue
+        how = "as served"
         if match["source"] == "podcast" or match.get("direct"):
             path = download_direct(match["url"], args.out / (stem + url_ext(match["url"])))
         else:
-            path = download_ytdlp(match["url"], args.out, stem)
+            path, how = download_ytdlp(match["url"], args.out, stem)
         if not path:
             counts["failed"] += 1
             rows.append((t, "DOWNLOAD FAILED", match["url"], stem, note))
@@ -418,9 +454,10 @@ def main():
             counts["duration_mismatch"] += 1
             rows.append((t, "DURATION MISMATCH", match["url"], str(path), f"file {actual}s vs library {dur:.0f}s"))
             continue
-        log.info("   DOWNLOADED %s", path)
+        remove_stale_variants(args.out, path)
+        log.info("   DOWNLOADED %s  [%s, %s]", path, describe_audio(path), how)
         counts["downloaded"] += 1
-        rows.append((t, "DOWNLOADED", match["url"], str(path), note))
+        rows.append((t, "DOWNLOADED", match["url"], str(path), f"{note}; {describe_audio(path)}; {how}"))
 
     if not args.dry_run and rows:
         report = args.out / ("internet_matches_links.tsv" if args.links_only else "internet_matches.tsv")

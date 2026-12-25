@@ -15,12 +15,19 @@ Files are named after the *library* track (not Deezer's title) so that
 apple_music_library_fix.py can match them to the missing tracks by name.
 
 Deezer never serves AIFF: FLAC is its lossless format, so FLAC is downloaded and
-converted to AIFF. Converting an MP3 to AIFF would only add size, not quality.
+converted to AIFF. Converting an MP3 to AIFF would only add size, not quality, so an MP3
+(served only when Deezer has no FLAC) is kept as an MP3. Every FLAC is checked with
+ffprobe (codec really is "flac") and every AIFF is checked against its FLAC: the decoded
+PCM audio of both must have the same md5, i.e. the conversion is bit-exact.
+There is no time limit: a download is awaited until the container reports a final status.
 
 Usage:
   python3 deezer_fetch_missing.py --dry-run     # search + list matches only
   python3 deezer_fetch_missing.py               # search, then download + convert
   python3 deezer_fetch_missing.py -f            # redo tracks whose output file exists
+  python3 deezer_fetch_missing.py --verify --manual matches.tsv --only-manual
+        # re-check existing outputs: re-download each track, require FLAC, compare the
+        # fresh FLAC's audio with the existing AIFF and replace the AIFF if it differs
 Needs: Deemix container running (docker compose up -d in your Deemix compose folder),
 docker CLI, ffmpeg/ffprobe, and a local_config.json (git-ignored; copy
 local_config.example.json) holding the machine-specific paths.
@@ -53,7 +60,6 @@ CONTAINER = "Deemix"
 DOWNLOADS_CONTAINER = "/downloads"
 CONFIG_FILE = HERE / "local_config.json"   # git-ignored; see local_config.example.json
 BITRATE_FLAC = 9          # deemix code; the container falls back to 320/128 if no FLAC
-DOWNLOAD_TIMEOUT_S = 600
 
 DURATION_TOLERANCE_S = 6
 TITLE_CUTOFF = 0.85
@@ -227,6 +233,10 @@ def host_path(container_path):
 def download(d):
     """Queue one Deezer track in the container and wait. Return (host Path, note) or (None, error)."""
     deezer_id = d["id"]
+    try:
+        api("removeFinishedDownloads", {})   # forget old finished items so a re-download really happens
+    except Exception as e:
+        log.debug("could not clear finished downloads: %s", e)
     res = api("addToQueue", {"url": f"https://www.deezer.com/track/{deezer_id}", "bitrate": BITRATE_FLAC})
     uuid = f"track_{deezer_id}_{BITRATE_FLAC}"
     if not res.get("result"):
@@ -241,15 +251,17 @@ def download(d):
             obj = obj[0] if obj else None
         uuid = (obj or {}).get("uuid", uuid)
 
-    deadline = time.time() + DOWNLOAD_TIMEOUT_S
-    item = {}
-    while time.time() < deadline:
+    # No overall time limit: wait until the container reports a final status. Give up only if
+    # the item disappears from the queue (otherwise this loop would wait forever).
+    item, vanished = {}, 0
+    while True:
         item = (api("getQueue").get("queue") or {}).get(uuid) or {}
         if item.get("status") in ("completed", "withErrors", "failed"):
             break
+        vanished = vanished + 1 if not item else 0
+        if vanished >= 15:
+            return None, "download vanished from the container's queue"
         time.sleep(2)
-    else:
-        return None, f"timed out after {DOWNLOAD_TIMEOUT_S}s (status {item.get('status')})"
 
     files = [host_path(f["path"]) for f in item.get("files", []) if f.get("path")]
     files = [p for p in files if p.suffix.lower() in AUDIO_EXTS and p.is_file() and p.stat().st_size > 0]
@@ -268,16 +280,51 @@ def mp3_kbps(path):
         return "?"
 
 
+def ffprobe_value(path, entries):
+    p = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", entries,
+                        "-of", "default=nw=1:nk=1", str(path)], capture_output=True, text=True)
+    return p.stdout.strip().splitlines()[0] if p.stdout.strip() else ""
+
+
+def audio_codec(path):
+    """Real codec of the first audio stream ('flac', 'mp3', 'pcm_s16be', ...), whatever the extension."""
+    return ffprobe_value(path, "stream=codec_name")
+
+
+def audio_bits(path):
+    """24 for 24-bit audio, else 16."""
+    return 24 if (ffprobe_value(path, "stream=bits_per_raw_sample") == "24"
+                  or ffprobe_value(path, "stream=bits_per_sample") == "24") else 16
+
+
+def pcm_md5(path, bits):
+    """md5 of the decoded PCM audio (same sample format for any input), or None on error."""
+    codec = "pcm_s24le" if bits == 24 else "pcm_s16le"
+    p = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(path), "-map", "0:a:0",
+                        "-c:a", codec, "-f", "md5", "-"], capture_output=True, text=True)
+    m = re.search(r"MD5=([0-9a-f]{32})", p.stdout)
+    return m.group(1) if m else None
+
+
 def to_aiff(src, dest):
-    """Lossless FLAC -> AIFF. AIFF is big-endian PCM; keep the source bit depth."""
-    probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries",
-                            "stream=bits_per_raw_sample", "-of", "default=nw=1:nk=1", str(src)],
-                           capture_output=True, text=True)
-    codec = "pcm_s24be" if probe.stdout.strip() == "24" else "pcm_s16be"
+    """Lossless FLAC -> AIFF (big-endian PCM, source bit depth) and prove it is bit-exact.
+
+    Returns the audio md5. Raises CalledProcessError (and removes dest) if the decoded audio
+    of dest differs from the decoded audio of src.
+    """
+    bits = audio_bits(src)
+    codec = "pcm_s24be" if bits == 24 else "pcm_s16be"
     # -map 0:a drops the embedded cover (AIFF has no attached-picture stream);
     # -map_metadata 0 + -write_id3v2 1 keep artist/title/album in the AIFF ID3 chunk.
+    # -f aiff so dest may have any file name (e.g. a temporary one).
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), "-map", "0:a",
-                    "-map_metadata", "0", "-write_id3v2", "1", "-c:a", codec, str(dest)], check=True)
+                    "-map_metadata", "0", "-write_id3v2", "1", "-c:a", codec, "-f", "aiff", str(dest)],
+                   check=True)
+    want, got = pcm_md5(src, bits), pcm_md5(dest, bits)
+    if not want or want != got:
+        Path(dest).unlink(missing_ok=True)
+        raise subprocess.CalledProcessError(1, "pcm md5 check", output=f"FLAC {want} != AIFF {got}")
+    return want
 
 
 # --------------------------------------------------------------------------- #
@@ -290,6 +337,12 @@ def main():
                          "Deezer track instead of searching (for titles the matcher cannot pair)")
     ap.add_argument("--dry-run", action="store_true", help="search and list matches only; download nothing")
     ap.add_argument("-f", "--force", action="store_true", help="redo tracks whose output file exists")
+    ap.add_argument("--from-matches", type=Path, action="append", default=None,
+                    help="deezer_matches*.tsv from an earlier run (repeatable): use its MATCH rows and their "
+                         "Deezer IDs directly, no searching")
+    ap.add_argument("--verify", action="store_true",
+                    help="re-check existing outputs: re-download each track, require real FLAC, and compare the "
+                         "decoded audio of the fresh FLAC with the existing AIFF (replace the AIFF if it differs)")
     ap.add_argument("--log-file", type=Path, default=None,
                     help="log file (default: <out>/deezer_fetch_<timestamp>.log)")
     args = ap.parse_args()
@@ -308,17 +361,27 @@ def main():
         sys.exit(f"Deemix API not reachable at {BASE} ({e}). Start it: "
                  f"cd {compose_dir} && docker compose up -d")
 
-    with args.tsv.open(encoding="utf-8") as f:
-        tracks = list(csv.DictReader(f, delimiter="\t"))
-    log.info("Searching Deezer for %d missing tracks ...", len(tracks))
-
     manual = {}
+    if args.from_matches:
+        tracks = []
+        for mf in args.from_matches:
+            with mf.open(encoding="utf-8") as f:
+                for r in csv.DictReader(f, delimiter="\t"):
+                    if r.get("status") == "MATCH" and r.get("deezer_id") and r["persistent_id"] not in manual:
+                        manual[r["persistent_id"]] = r["deezer_id"]
+                        tracks.append(r)
+        log.info("Using %d MATCH row(s) from %d matches file(s); no searching", len(tracks), len(args.from_matches))
+    else:
+        with args.tsv.open(encoding="utf-8") as f:
+            tracks = list(csv.DictReader(f, delimiter="\t"))
+        log.info("Searching Deezer for %d missing tracks ...", len(tracks))
+
     if args.manual:
         with args.manual.open(encoding="utf-8") as f:
-            manual = {r["persistent_id"]: r["deezer_id"] for r in csv.DictReader(f, delimiter="\t")}
+            manual.update({r["persistent_id"]: r["deezer_id"] for r in csv.DictReader(f, delimiter="\t")})
         log.info("Manual matches loaded: %d", len(manual))
 
-    matches_tsv = args.out / "deezer_matches.tsv"
+    matches_tsv = args.out / ("deezer_matches_verify.tsv" if args.from_matches else "deezer_matches.tsv")
     matched = []
     with matches_tsv.open("w", newline="", encoding="utf-8") as f:
         w = csv.writer(f, delimiter="\t")
@@ -352,16 +415,16 @@ def main():
     except LoginError as e:
         sys.exit(f"ABORTED: {e}")
 
-    n_aiff = n_mp3 = n_skip = n_fail = 0
+    n_aiff = n_mp3 = n_skip = n_fail = n_same = n_replaced = n_notflac = 0
     for i, (t, d) in enumerate(matched, 1):
         # Name the file after the library track so apple_music_library_fix.py can match it.
         base = safe_name(f"{t['artist']} - {t['name']}" if t["artist"] else t["name"])
         existing = [args.out / f"{base}{ext}" for ext in (".aiff", ".mp3")]
-        if any(p.exists() for p in existing) and not args.force:
+        if any(p.exists() for p in existing) and not args.force and not args.verify:
             n_skip += 1
             log.info("[%d/%d] SKIP (exists, use -f): %s", i, len(matched), base)
             continue
-        log.info("[%d/%d] DOWNLOAD %s (deezer %s)", i, len(matched), base, d["id"])
+        log.info("[%d/%d] %s %s (deezer %s)", i, len(matched), "VERIFY" if args.verify else "DOWNLOAD", base, d["id"])
         try:
             src, err = download(d)
         except LoginError as e:
@@ -373,25 +436,52 @@ def main():
             log.info("      FAILED: %s", err)
             continue
         try:
-            if src.suffix.lower() == ".flac":
-                dest = args.out / f"{base}.aiff"
-                to_aiff(src, dest)
+            codec = audio_codec(src)
+            dest = args.out / f"{base}.aiff"
+            if src.suffix.lower() == ".flac" and codec == "flac":
+                if args.verify and dest.exists():
+                    tmp = dest.with_name(dest.name + ".verify")
+                    md5_new = to_aiff(src, tmp)           # raises if FLAC -> AIFF is not bit-exact
+                    old_codec = audio_codec(dest)
+                    md5_old = pcm_md5(dest, audio_bits(src))
+                    if md5_old == md5_new:
+                        tmp.unlink()
+                        n_same += 1
+                        log.info("      VERIFIED  Deezer served FLAC; existing AIFF (%s) has identical audio (md5 %s)",
+                                 old_codec, md5_new)
+                    else:
+                        tmp.replace(dest)
+                        n_replaced += 1
+                        log.info("      REPLACED  existing AIFF (%s, md5 %s) differed from the fresh FLAC (md5 %s): %s",
+                                 old_codec, md5_old, md5_new, dest)
+                else:
+                    md5 = to_aiff(src, dest)
+                    n_aiff += 1
+                    log.info("      OK  FLAC -> AIFF (bit-exact, pcm md5 %s): %s", md5, dest)
                 src.unlink()          # our own temporary download in deemix_downloads
-                n_aiff += 1
-                log.info("      OK  FLAC -> AIFF: %s", dest)
+            elif src.suffix.lower() == ".flac":
+                n_fail += 1
+                log.info("      FAILED: %s has a .flac extension but its codec is %r", src.name, codec)
+                src.unlink()
+            elif args.verify and dest.exists():
+                n_notflac += 1
+                log.info("      NOT FLAC  Deezer served %s this time; the existing AIFF is left untouched", codec)
+                src.unlink()
             else:
-                dest = args.out / f"{base}{src.suffix.lower()}"
+                # No FLAC from Deezer: keep the MP3 exactly as served (no AIFF conversion).
+                mp3 = args.out / f"{base}{src.suffix.lower()}"
                 kbps = mp3_kbps(src)
-                src.replace(dest)
+                src.replace(mp3)
                 n_mp3 += 1
-                log.info("      OK  %s kbps MP3 (FLAC not available): %s", kbps, dest)
+                log.info("      OK  %s kbps %s kept as served (FLAC not available): %s", kbps, codec, mp3)
         except (subprocess.CalledProcessError, OSError) as e:
             n_fail += 1
-            log.info("      FAILED converting/moving %s: %s", src, e)
+            log.info("      FAILED converting/moving %s: %s %s", src, e, getattr(e, "output", "") or "")
 
-    log.info("DOWNLOAD SUMMARY: matched=%d aiff=%d mp3=%d skipped_existing=%d failed=%d  -> %s",
-             len(matched), n_aiff, n_mp3, n_skip, n_fail, args.out)
-    return 0
+    log.info("DOWNLOAD SUMMARY: matched=%d aiff=%d mp3=%d skipped_existing=%d failed=%d "
+             "verified_identical=%d replaced=%d not_flac=%d  -> %s",
+             len(matched), n_aiff, n_mp3, n_skip, n_fail, n_same, n_replaced, n_notflac, args.out)
+    return 1 if (n_fail or n_notflac) else 0
 
 
 if __name__ == "__main__":
