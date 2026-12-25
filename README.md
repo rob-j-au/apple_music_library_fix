@@ -1,8 +1,27 @@
 # apple_music_library_fix
 
-Fixes "original file could not be found" (exclamation mark) tracks in Music.app by locating the audio files on disk and relinking them.
+Fixes "original file could not be found" (exclamation mark) tracks in Music.app by locating the audio files on disk, or fetching them from the sources below, and relinking them.
 
-Script: [`apple_music_library_fix.py`](apple_music_library_fix.py) (Python 3, standard library only, macOS).
+Main script: [`apple_music_library_fix.py`](apple_music_library_fix.py) (Python 3, standard library only, macOS). The other scripts fetch files from the sources below and feed them to it.
+
+## Music sources
+
+Every place the scripts get audio files from, roughly in the order they are tried. Each downloaded file is named after the library track so the relink step can match it by name, and the fetch scripts check the real length with `ffprobe` before keeping a file.
+
+| # | Source | Script | How | Notes |
+|---|---|---|---|---|
+| 1 | Local disk: `~/Music` (iTunes folder, old download folders) | [`apple_music_library_fix.py`](apple_music_library_fix.py) | Indexes audio files and matches by name, artist, album and duration | Relinks in place; no copy. `--fuzzy` also accepts close names (e.g. files Music.app saved as `<name> 1.mp3`) |
+| 2 | Other folders and mounted network shares (e.g. an SMB share) | `apple_music_library_fix.py` (`--search-root`, `--full-disk`), then [`link_matches.py`](link_matches.py) | Same matching as above against the extra folders | `link_matches.py` copies matches to `~/Music/matches` so playback does not depend on the share |
+| 3 | iCloud Music Library / Apple Music | [`icloud_download.py`](icloud_download.py) | Asks Music.app to download tracks that are uploaded, matched or in the Apple Music catalogue | Copies to `~/Music/icloud_recovered`. Needs Accessibility permission; cannot help with tracks iCloud marks "not uploaded" or "ineligible" |
+| 4 | Deezer | [`deezer_fetch_missing.py`](deezer_fetch_missing.py) | Searches via a local Deemix container and the public Deezer API, downloads FLAC, converts to AIFF (MP3 if no FLAC) | Output in `missing_deezer/`; `link_matches.py copy-deezer` copies it to `~/Music/matches`. Needs your own Deezer login inside the Deemix container |
+| 5 | Podcast feeds (via the iTunes Search API) | [`internet_fetch_missing.py`](internet_fetch_missing.py) | Finds an episode with a similar title and the same length, downloads its audio file directly | Output in `~/Music/internet_matches`; usually the original mp3 |
+| 6 | SoundCloud | `internet_fetch_missing.py` | `yt-dlp` search (`scsearch`) | Lossy; anything not already mp3/m4a is converted to 256k AAC |
+| 7 | Mixcloud | `internet_fetch_missing.py` | Public Mixcloud search API (cloudcasts), then `yt-dlp` to download | Lossy; some uploads return HTTP 404 for the audio stream and cannot be downloaded |
+| 8 | YouTube | `internet_fetch_missing.py` | `yt-dlp` search (`ytsearch`) | Lossy, converted to 256k AAC |
+| 9 | MixesDB | [`mixesdb_search.py`](mixesdb_search.py) | Read-only MediaWiki API lookup (4 s delay, request cap) for mix pages and the listening links on them | Does not download anything itself; results in `mixesdb_links.md` |
+| 10 | Any URL you supply (links found via MixesDB or Mixcloud, e.g. hearthis.at, SoundCloud, YouTube, or a direct audio URL) | `internet_fetch_missing.py --links-file <tsv> --links-only` | `yt-dlp` or a direct download for the listed URLs | The length check still decides whether a file is kept |
+
+Search order inside `internet_fetch_missing.py`: podcast feeds, then SoundCloud, then Mixcloud, then YouTube (`--sources` changes this). Tracks under 10 minutes are skipped, because a mix or podcast cannot match them, and no piracy or file-sharing sources are used. Relink the results with `apple_music_library_fix.py --quit-music --search-root /Users/$USER/Music/internet_matches` (add `--ignore-duration` only if you accept a file whose length differs from the library entry).
 
 ## What it does
 

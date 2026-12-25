@@ -6,7 +6,8 @@ podcast feeds or SoundCloud. For each missing file track this script tries, in o
 
   1. podcast   - the public iTunes Search API (podcast episodes, enclosure URL).
   2. soundcloud - yt-dlp search (scsearch), public uploads.
-  3. youtube   - yt-dlp search (ytsearch), public uploads.
+  3. mixcloud  - the public Mixcloud API search (cloudcasts); downloaded with yt-dlp.
+  4. youtube   - yt-dlp search (ytsearch), public uploads.
 
 A result is accepted only if its title is similar to the library track name AND its length
 matches the library track's length (within max(15 s, 2 %)). The file is saved as
@@ -62,8 +63,9 @@ REQUEST_DELAY_S = 3.2        # the iTunes API allows roughly 20 requests per min
 YTDLP_DELAY_S = 1.0
 AUDIO_EXTS = {".mp3", ".m4a", ".aac", ".wav", ".aif", ".aiff"}   # playable by Music.app
 YTDLP_TEMP_EXTS = {".webm", ".opus", ".ogg", ".mp4", ".mkv", ".flac"}
-ALL_SOURCES = ("podcast", "soundcloud", "youtube")
-YTDLP_PREFIX = {"soundcloud": "scsearch", "youtube": "ytsearch"}
+ALL_SOURCES = ("podcast", "soundcloud", "mixcloud", "youtube")   # order tried
+YTDLP_PREFIX = {"soundcloud": "scsearch", "youtube": "ytsearch"}   # yt-dlp has no Mixcloud search
+MIXCLOUD_SEARCH = "https://api.mixcloud.com/search/"
 
 log = logging.getLogger("internet_fetch_missing")
 
@@ -175,14 +177,29 @@ def ytdlp_search(prefix, term, n=8):
     return out
 
 
+def mixcloud_search(term, n=8):
+    """Return [{'duration', 'title', 'url'}] from the public Mixcloud search API (no download)."""
+    params = urllib.parse.urlencode({"q": term, "type": "cloudcast", "limit": n})
+    req = urllib.request.Request(f"{MIXCLOUD_SEARCH}?{params}", headers={"User-Agent": USER_AGENT})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            data = json.load(r).get("data", [])
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
+        log.warning("   mixcloud search failed for %r: %s", term, e)
+        return []
+    return [{"duration": float(d.get("audio_length") or 0), "title": d.get("name", ""), "url": d.get("url", "")}
+            for d in data if d.get("url")]
+
+
 def best_ytdlp(track, sources):
-    """Best title+length match from SoundCloud, then YouTube (first source with a hit wins)."""
-    for source in ("soundcloud", "youtube"):
+    """Best title+length match from SoundCloud, Mixcloud, then YouTube (first source with a hit wins)."""
+    for source in ("soundcloud", "mixcloud", "youtube"):
         if source not in sources:
             continue
         best = None
         for term in query_variants(track):
-            for r in ytdlp_search(YTDLP_PREFIX[source], term):
+            results = mixcloud_search(term) if source == "mixcloud" else ytdlp_search(YTDLP_PREFIX[source], term)
+            for r in results:
                 score = track_title_score(track, r["title"])
                 if score >= TITLE_CUTOFF and duration_ok(track["duration"], r["duration"]) \
                         and (best is None or score > best["score"]):
@@ -323,7 +340,7 @@ def main():
     bad = [s for s in sources if s not in ALL_SOURCES]
     if bad:
         sys.exit(f"Unknown source(s) {bad}; choose from {', '.join(ALL_SOURCES)}")
-    if any(s in YTDLP_PREFIX for s in sources) and not shutil.which("yt-dlp"):
+    if any(s != "podcast" for s in sources) and not shutil.which("yt-dlp"):
         sys.exit("yt-dlp not found (brew install yt-dlp), or use --sources podcast")
 
     if args.links_only and not args.links_file:
