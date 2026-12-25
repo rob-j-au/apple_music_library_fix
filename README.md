@@ -45,6 +45,7 @@ python3 /Users/$USER/code/local_mac/apple_music_library_fix/apple_music_library_
 | `--quit-music` | Quit Music.app automatically before backing up. |
 | `--library PATH` | Library bundle to back up (default: `Music Library.musiclibrary`). |
 | `--search-root PATH` | Folder to search for files; repeatable (default: `/Users/$USER/Music`). |
+| `--full-disk` | Search the entire startup disk (`/`) for missing files, skipping `/Volumes`, `/System` and other system-only paths. Requires Full Disk Access; overrides `--search-root`. |
 | `--fuzzy` | Also accept close filename matches when relinking. |
 | `--fuzzy-cutoff N` | Minimum similarity 0–1 for fuzzy matches (default 0.9). |
 | `--print-fuzzy` | Print fuzzy matches for each missing track, then exit (read-only). |
@@ -62,3 +63,36 @@ python3 /Users/$USER/code/local_mac/apple_music_library_fix/apple_music_library_
 1. `--dry-run` and review the log.
 2. Optionally `--print-fuzzy` to see near-misses, then re-run with `--fuzzy`.
 3. Run for real with `--quit-music`.
+
+## link_matches.py — copy matches locally, then relink
+
+[`link_matches.py`](link_matches.py) takes the `FOUND` results from a log (e.g. a `--dry-run` against the Pi SMB shares), copies those files to `/Users/$USER/Music/matches/` and relinks the tracks to the local copies, so playback does not depend on the shares being mounted. It reuses the backup/scan/relink code from `apple_music_library_fix.py`.
+
+```sh
+cd /Users/$USER/code/local_mac/apple_music_library_fix
+# 1. Copy FOUND files + write matches/manifest.tsv (sources are never modified)
+python3 link_matches.py copy --log apple_music_library_fix_20261222_063430.log [--dry-run] [-f]
+# 1b. Copy the Deezer downloads (deezer_fetch_missing.py, status MATCH) into the same
+#     folder and merge them into manifest.tsv (existing rows are kept)
+python3 link_matches.py copy-deezer [--dry-run] [-f]
+# 2. Back up the library, then relink tracks that are still missing
+python3 link_matches.py link --dry-run
+python3 link_matches.py link --quit-music
+```
+
+`link` only touches tracks Music.app still reports as missing, so it is safe to re-run. Add `--relocate` to also repoint tracks that are already linked to a different file than the manifest's (e.g. tracks linked to files outside `matches/`). Options: `--manifest`, `--relocate`, `--skip-backup`, `-f/--force` (backup folder), `--library`, `--log-file`.
+
+## Local configuration (not committed)
+
+Machine-specific paths live in `local_config.json`, which is git-ignored. Copy the template and fill in your own paths:
+
+```sh
+cp local_config.example.json local_config.json
+```
+
+| Key | Used by | Meaning |
+|---|---|---|
+| `deemix_downloads_host` | `deezer_fetch_missing.py` | Host folder bind-mounted as `/downloads` in the Deemix container. |
+| `deemix_compose_dir` | `deezer_fetch_missing.py` | Folder with the Deemix `docker-compose.yml` (only used in the "API not reachable" hint). |
+
+The scripts derive the Music folder from the current user (`getpass.getuser()`), so no username is hardcoded. `.gitignore` also excludes run logs, TSV/TXT scan output and `missing_deezer/`, because those contain home paths, persistent IDs and file locations.

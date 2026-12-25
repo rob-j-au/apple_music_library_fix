@@ -19,6 +19,7 @@ Requirements (grant to the terminal app running this script):
 
 Standard library only. Usage examples:
   python3 apple_music_library_fix.py --dry-run          # scan + match, change nothing
+  python3 apple_music_library_fix.py --dry-run --full-disk   # search the whole startup disk
   python3 apple_music_library_fix.py --quit-music       # backup, then fix
   python3 apple_music_library_fix.py --skip-backup      # NOT recommended
 """
@@ -49,6 +50,16 @@ AUDIO_EXTS = {".mp3", ".m4a", ".m4p", ".m4b", ".aac", ".aif", ".aiff", ".aifc", 
 # Directories never searched for replacement files.
 SKIP_DIR_SUFFIXES = (".musiclibrary",)
 SKIP_DIR_PREFIXES = ("Music_Backup_",)
+
+# --full-disk: walk "/" but never descend into these absolute paths.
+#   /Volumes  - other mounted disks and network shares
+#   /System   - read-only OS volume; /System/Volumes/Data would duplicate every file
+#   others    - virtual/system-only trees with no user audio
+FULL_DISK_EXCLUDES = (
+    "/Volumes", "/System", "/dev", "/cores", "/private/var/vm", "/private/var/db",
+    "/private/var/folders", "/Library/Caches", "/.Spotlight-V100", "/.fseventsd",
+    "/.DocumentRevisions-V100", "/.MobileBackups", "/.vol", "/net", "/home",
+)
 
 DURATION_TOLERANCE_S = 3.0
 FUZZY_CUTOFF = 0.9  # difflib similarity (0-1) for close filename matches
@@ -237,18 +248,31 @@ def scan_missing():
 # --------------------------------------------------------------------------- #
 # Step 3: find files on disk
 # --------------------------------------------------------------------------- #
-def build_index(roots):
-    """Map normalised file stem -> [Path]. Also reports unreadable directories."""
+def build_index(roots, exclude=(), quiet_errors=False):
+    """Map normalised file stem -> [Path]. Also reports unreadable directories.
+
+    exclude: absolute directory paths that are never descended into.
+    quiet_errors: count unreadable dirs and only log a summary (used for --full-disk,
+    where hundreds of SIP/TCC-protected system dirs are expected).
+    """
     index = defaultdict(list)
     nfiles = 0
+    excluded = {os.path.normpath(e) for e in exclude}
+    unreadable = []
 
     def onerror(err):
-        log.warning("Cannot read %s (%s) - files there will not be found", err.filename, err.strerror)
+        if quiet_errors:
+            unreadable.append(err.filename)
+        else:
+            log.warning("Cannot read %s (%s) - files there will not be found", err.filename, err.strerror)
 
     for root in roots:
+        log.info("Indexing audio files under %s ...", root)
+        # os.walk does not follow symlinks (followlinks=False), so no loops / double counting.
         for dirpath, dirs, files in os.walk(root, onerror=onerror):
             dirs[:] = [d for d in dirs
-                       if not d.endswith(SKIP_DIR_SUFFIXES) and not d.startswith(SKIP_DIR_PREFIXES)]
+                       if not d.endswith(SKIP_DIR_SUFFIXES) and not d.startswith(SKIP_DIR_PREFIXES)
+                       and os.path.join(dirpath, d) not in excluded]
             for f in files:
                 if f.startswith("._"):
                     continue
@@ -261,6 +285,9 @@ def build_index(roots):
                     if key:
                         index[key].append(p)
     log.info("Indexed %d audio files under %s", nfiles, ", ".join(str(r) for r in roots))
+    if unreadable:
+        log.info("Skipped %d unreadable director(ies) (protected system paths), e.g.: %s",
+                 len(unreadable), ", ".join(str(u) for u in unreadable[:5]))
     return index
 
 
@@ -396,6 +423,10 @@ def main():
     ap.add_argument("--library", type=Path, default=LIBRARY_BUNDLE, help="library bundle to back up")
     ap.add_argument("--search-root", type=Path, action="append",
                     help=f"folder to search for files (repeatable, default {MUSIC_ROOT})")
+    ap.add_argument("--full-disk", action="store_true",
+                    help="search the entire startup disk (/) for missing files; skips /Volumes, "
+                         "/System and other system-only paths. Needs Full Disk Access. "
+                         "Overrides --search-root")
     ap.add_argument("--fuzzy", action="store_true", help="also try close filename matches when relinking")
     ap.add_argument("--fuzzy-cutoff", type=float, default=FUZZY_CUTOFF,
                     help="minimum similarity 0-1 for fuzzy matches (default %(default)s)")
@@ -431,7 +462,14 @@ def main():
         return 0
 
     # 3. Search disk.
-    index = build_index(args.search_root or [MUSIC_ROOT])
+    if args.full_disk:
+        if args.search_root:
+            log.info("--full-disk given: ignoring --search-root")
+        log.info("Full-disk search of / (excluding %s) - this can take several minutes",
+                 ", ".join(FULL_DISK_EXCLUDES))
+        index = build_index([Path("/")], exclude=FULL_DISK_EXCLUDES, quiet_errors=True)
+    else:
+        index = build_index(args.search_root or [MUSIC_ROOT])
 
     if args.print_fuzzy:
         n_with = 0

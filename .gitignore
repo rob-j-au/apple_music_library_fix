@@ -1,0 +1,16 @@
+# Machine-specific settings (copy local_config.example.json -> local_config.json)
+local_config.json
+
+# Run logs, scan output and working data: they contain home paths, persistent IDs
+# and file locations, so they must never be committed.
+*.log
+*.tsv
+dry_run*.txt
+relink.txt
+missing_tracks_*.txt
+missing_deezer/
+check_missing_files_not_moved_on_disk_or_icloud
+
+# Python / macOS noise
+__pycache__/
+.DS_Store
