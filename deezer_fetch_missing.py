@@ -25,9 +25,10 @@ Usage:
   python3 deezer_fetch_missing.py --dry-run     # search + list matches only
   python3 deezer_fetch_missing.py               # search, then download + convert
   python3 deezer_fetch_missing.py -f            # redo tracks whose output file exists
-  python3 deezer_fetch_missing.py --verify --manual matches.tsv --only-manual
-        # re-check existing outputs: re-download each track, require FLAC, compare the
-        # fresh FLAC's audio with the existing AIFF and replace the AIFF if it differs
+  python3 deezer_fetch_missing.py --from-matches missing_deezer/deezer_matches_20261222.tsv --verify
+        # re-check existing outputs without searching: re-download each MATCH row's track,
+        # require real FLAC, compare the fresh FLAC's audio with the existing AIFF and
+        # replace the AIFF if it differs (--from-matches may be repeated)
 Needs: Deemix container running (docker compose up -d in your Deemix compose folder),
 docker CLI, ffmpeg/ffprobe, and a local_config.json (git-ignored; copy
 local_config.example.json) holding the machine-specific paths.

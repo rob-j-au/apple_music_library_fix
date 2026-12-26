@@ -1,6 +1,6 @@
 # Missing tracks in Music.app (57)
 
-Updated 2026-12-26 after adding files from iCloud, Deezer and the internet (podcasts, SoundCloud, Mixcloud, YouTube, MixesDB links) and relinking: 80 of the original 137 missing tracks no longer show as missing: 50 relinked to local files and 30 now cloud-only (stream from iCloud, no local file). 57 remain missing. See music_library_fixes.md for the full list. Length is h:mm:ss or m:ss; Format is the original file type.
+Updated 2026-12-26 after adding files from iCloud, Deezer and the internet (podcasts, SoundCloud, Mixcloud, YouTube, MixesDB links, Internet Archive) and relinking: 80 of the original 137 missing tracks no longer show as missing: 50 relinked to local files and 30 now cloud-only (stream from iCloud, no local file). 57 remain missing. See music_library_fixes.md for the full list. Length is h:mm:ss or m:ss; Format is the original file type.
 
 ## Still missing
 
@@ -109,10 +109,10 @@ Updated 2026-12-26 after adding files from iCloud, Deezer and the internet (podc
 | 39 | (none) | Radio Rothko [Mixed by Deadbeat] |  | 1:06:48 | MP3 | iCloud download |
 | 40 | (none) | Tale Of Us Mind Against - Dark Sera In Verona Dystopian |  | 1:06:52 | MP3 | iCloud download |
 | 41 | Drexciya | Lost Vessel [Re-Upload] |  | 5:48 | MP3 | Apple Music download |
-| 42 | KOMPAKT | no thanks for the add - JUSTUS KO | total 9 [2008] | 6:31 | AIFF | Deezer (~/Music/matches) |
-| 43 | LCD Soundsystem | Us V Them (Any Color U Like Re | A Bunch Of Stuff EP | 10:52 | AIFF | Deezer (~/Music/matches) |
-| 44 | MOLOKO | Forever More (Francois K & Eric Kupper Dub mix) | All Back To The Mine: Volume II - A Collection Of Remixes | 7:52 | AIFF | Deezer (~/Music/matches) |
-| 45 | Silent Servant | Untitled (A1) | Berghain 06 | 4:21 | AIFF | Deezer (~/Music/matches) |
+| 42 | KOMPAKT | no thanks for the add - JUSTUS KO | total 9 [2008] | 6:31 | AIFF | Deezer download (FLAC to AIFF, verified) |
+| 43 | LCD Soundsystem | Us V Them (Any Color U Like Re | A Bunch Of Stuff EP | 10:52 | AIFF | Deezer download (FLAC to AIFF, verified) |
+| 44 | MOLOKO | Forever More (Francois K & Eric Kupper Dub mix) | All Back To The Mine: Volume II - A Collection Of Remixes | 7:52 | AIFF | Deezer download (FLAC to AIFF, verified) |
+| 45 | Silent Servant | Untitled (A1) | Berghain 06 | 4:21 | AIFF | Deezer download (FLAC to AIFF, verified) |
 | 46 | (none) | AYLI Podcast 64 - Aaron Davis |  | 1:11:11 | MP3 | Internet download (podcast feed) |
 | 47 | (none) | Cio DOr - XLR8R 434 Podcast - Tapentum Lucidum |  | 59:44 | MP3 | Internet download |
 | 48 | (none) | Dekmantel Podcast 123 - Matrixxman |  | 1:08:12 | MP3 | Internet download (podcast feed) |

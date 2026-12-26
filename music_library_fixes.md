@@ -8,17 +8,18 @@ Updated 2026-12-26. Every track Music.app reported as "original file could not b
 - Fixed, re-linked to a local file: **187**
   - Found on disk (relinked in place): 107
   - Found on Pi share (copied to ~/Music/matches): 34
-  - Deezer download: 16
+  - Deezer download (FLAC to AIFF, verified): 16
   - iCloud / Apple Music download: 3
   - Internet download (podcast feed): 2
-  - Internet download (SoundCloud): 19
+  - Internet download (SoundCloud): 18
   - Internet download (Mixcloud): 1
   - Internet download (YouTube): 4
   - Internet download (hearthis.at): 1
+  - Internet Archive (Wayback Machine original mp3): 1
 - Fixed, but cloud-only (no local file): **30**. These are now "shared tracks": the exclamation mark is gone and they stream from iCloud Music Library when online, but nothing is stored on this Mac. Download them from Music.app (Song > Download) or `icloud_download.py` to get local files.
-- Remaining to fix: **57**. No local file and not in iCloud Music Library; the internet search (podcasts, SoundCloud, Mixcloud, YouTube) and MixesDB found nothing usable for them. Most are short commercial tracks (under 10 minutes, e.g. AFX Analord) or personal DJ sets.
+- Remaining to fix: **57**. No local file and not in iCloud Music Library; the internet search (podcasts, SoundCloud, Mixcloud, YouTube, Internet Archive) and MixesDB found nothing usable for them. Most are short commercial tracks (under 10 minutes, e.g. AFX Analord) or personal DJ sets.
 
-Internet downloads are lossy: SoundCloud/Mixcloud/YouTube audio that was not already mp3/m4a was converted to 256k AAC, so they are not identical to the lost originals. They are in `~/Music/internet_matches`. Some came from links on MixesDB (see `mixesdb_links.md`) or from the Mixcloud search; the two Dommune sets differ from the library length by up to about 2.5 minutes, so they are probably a different cut of the same set. Files that were already on disk under a name ending in " 1" were relinked with `--fuzzy`.
+No file was transcoded unnecessarily. Internet downloads are kept in the format the site served (SoundCloud AAC streams and YouTube AAC are lossy sources copied into an `.m4a` container without re-encoding; podcast, hearthis.at and Internet Archive files are the original mp3s). They are in `~/Music/internet_matches`. Deezer tracks were all served as FLAC and converted to AIFF; each conversion was verified bit-exact (identical decoded audio), see `deezer_fetch_missing.py --verify`. Some internet downloads came from links on MixesDB (see `mixesdb_links.md`) or the Mixcloud search; the two Dommune sets differ from the library length by up to about 2.5 minutes, so they are probably a different cut of the same set. Files that were already on disk under a name ending in " 1" were relinked with `--fuzzy`. Relinking makes Music.app adopt the new file's tags, so some titles and artists changed (e.g. the Chris SSG mix is now titled "Chris SSG").
 
 ## Remaining to fix (57)
 
@@ -262,22 +263,22 @@ Internet downloads are lossy: SoundCloud/Mixcloud/YouTube audio that was not alr
 | 139 | Rhythm & Sound | Never Tell You (Version) |  | 6:20 | Found on Pi share (copied to ~/Music/matches) | ~/Music/matches/Never Tell You (Version).mp3 |
 | 140 | Sebastian Mullaert | Visitor's Path | All the Keys Are Here | 7:40 | Found on Pi share (copied to ~/Music/matches) | ~/Music/matches/1-03 Visitor's Path.aiff |
 | 141 | Tin Man | Nonneo (Donato Dozzy Remix) | Blue Lagoon Soundtrack 3 by Margeir | 7:46 | Found on Pi share (copied to ~/Music/matches) | ~/Music/matches/1-18 Nonneo (Donato Dozzy Remix).aiff |
-| 142 | Gui Boratto | Destination: Education | III | 4:37 | Deezer download | ~/Music/matches/Gui Boratto - Destination_ Education.aiff |
-| 143 | Gui Boratto | Flying Practice | III | 4:44 | Deezer download | ~/Music/matches/Gui Boratto - Flying Practice.aiff |
-| 144 | Gui Boratto | Soledad | III | 5:05 | Deezer download | ~/Music/matches/Gui Boratto - Soledad.aiff |
-| 145 | Gui Boratto | Talking Truss | III | 8:02 | Deezer download | ~/Music/matches/Gui Boratto - Talking Truss.aiff |
-| 146 | Gui Boratto | The Drill | III | 5:08 | Deezer download | ~/Music/matches/Gui Boratto - The Drill.aiff |
-| 147 | Gui Boratto | The Third | III | 5:02 | Deezer download | ~/Music/matches/Gui Boratto - The Third.aiff |
-| 148 | Gui Boratto | This Is Not The End feat. Luciana Villanova | III | 5:36 | Deezer download | ~/Music/matches/Gui Boratto - This is Not the End.aiff |
-| 149 | Gui Boratto | Trap | III | 3:43 | Deezer download | ~/Music/matches/Gui Boratto - Trap.aiff |
-| 150 | Justus Köhncke | No Thanks For The Add | Total 9 | 6:31 | Deezer download | ./missing_deezer/KOMPAKT - no thanks for the add - JUSTUS KO.aiff |
-| 151 | LCD Soundsystem | Bye Bye Bayou | Bye Bye Bayou | 7:09 | Deezer download | ~/Music/matches/LCD Soundsystem - Bye Bye Bayou.aiff |
-| 152 | LCD Soundsystem;Windsurf | Us V Them (Any Color U Like Remix by Windsurf) | Someone Great | 10:52 | Deezer download | ./missing_deezer/LCD Soundsystem - Us V Them (Any Color U Like Re.aiff |
-| 153 | Massive Attack | Mezzanine | Mezzanine | 5:56 | Deezer download | ~/Music/matches/Massive Attack - Mezzanine.aiff |
-| 154 | Massive Attack;Elizabeth Fraser | Group Four | Mezzanine | 8:12 | Deezer download | ~/Music/matches/Massive Attack - Group Four.aiff |
-| 155 | Moloko;Francois K;Eric Kupper | Forever More (Francois K & Eric Kupper Dub Mix) | All Back to the Mine, Vol. 2: A Collection of Remixes | 7:52 | Deezer download | ./missing_deezer/MOLOKO - Forever More (Francois K & Eric Kupper Dub mix).aiff |
-| 156 | Planetary Assault Systems (Peacefrog) | Surface Noise (Original Mix) | Berghain 03 - Len Faki | 2:30 | Deezer download | ~/Music/matches/Planetary Assault Systems - Surface Noise.aiff |
-| 157 | Silent Servant | Untitled (A1) | Berghain 06 | 4:21 | Deezer download | ./missing_deezer/Silent Servant - Untitled (A1).aiff |
+| 142 | Gui Boratto | Destination: Education | III | 4:37 | Deezer download (FLAC to AIFF, verified) | ~/Music/matches/Gui Boratto - Destination_ Education.aiff |
+| 143 | Gui Boratto | Flying Practice | III | 4:44 | Deezer download (FLAC to AIFF, verified) | ~/Music/matches/Gui Boratto - Flying Practice.aiff |
+| 144 | Gui Boratto | Soledad | III | 5:05 | Deezer download (FLAC to AIFF, verified) | ~/Music/matches/Gui Boratto - Soledad.aiff |
+| 145 | Gui Boratto | Talking Truss | III | 8:02 | Deezer download (FLAC to AIFF, verified) | ~/Music/matches/Gui Boratto - Talking Truss.aiff |
+| 146 | Gui Boratto | The Drill | III | 5:08 | Deezer download (FLAC to AIFF, verified) | ~/Music/matches/Gui Boratto - The Drill.aiff |
+| 147 | Gui Boratto | The Third | III | 5:02 | Deezer download (FLAC to AIFF, verified) | ~/Music/matches/Gui Boratto - The Third.aiff |
+| 148 | Gui Boratto | This Is Not The End feat. Luciana Villanova | III | 5:36 | Deezer download (FLAC to AIFF, verified) | ~/Music/matches/Gui Boratto - This is Not the End.aiff |
+| 149 | Gui Boratto | Trap | III | 3:43 | Deezer download (FLAC to AIFF, verified) | ~/Music/matches/Gui Boratto - Trap.aiff |
+| 150 | Justus Köhncke | No Thanks For The Add | Total 9 | 6:31 | Deezer download (FLAC to AIFF, verified) | ~/Music/matches/KOMPAKT - no thanks for the add - JUSTUS KO.aiff |
+| 151 | LCD Soundsystem | Bye Bye Bayou | Bye Bye Bayou | 7:09 | Deezer download (FLAC to AIFF, verified) | ~/Music/matches/LCD Soundsystem - Bye Bye Bayou.aiff |
+| 152 | LCD Soundsystem;Windsurf | Us V Them (Any Color U Like Remix by Windsurf) | Someone Great | 10:52 | Deezer download (FLAC to AIFF, verified) | ~/Music/matches/LCD Soundsystem - Us V Them (Any Color U Like Re.aiff |
+| 153 | Massive Attack | Mezzanine | Mezzanine | 5:56 | Deezer download (FLAC to AIFF, verified) | ~/Music/matches/Massive Attack - Mezzanine.aiff |
+| 154 | Massive Attack;Elizabeth Fraser | Group Four | Mezzanine | 8:12 | Deezer download (FLAC to AIFF, verified) | ~/Music/matches/Massive Attack - Group Four.aiff |
+| 155 | Moloko;Francois K;Eric Kupper | Forever More (Francois K & Eric Kupper Dub Mix) | All Back to the Mine, Vol. 2: A Collection of Remixes | 7:52 | Deezer download (FLAC to AIFF, verified) | ~/Music/matches/MOLOKO - Forever More (Francois K & Eric Kupper Dub mix).aiff |
+| 156 | Planetary Assault Systems (Peacefrog) | Surface Noise (Original Mix) | Berghain 03 - Len Faki | 2:30 | Deezer download (FLAC to AIFF, verified) | ~/Music/matches/Planetary Assault Systems - Surface Noise.aiff |
+| 157 | Silent Servant | Untitled (A1) | Berghain 06 | 4:21 | Deezer download (FLAC to AIFF, verified) | ~/Music/matches/Silent Servant - Untitled (A1).aiff |
 | 158 | (none) | Radio Rothko [Mixed by Deadbeat] |  | 1:06:48 | iCloud / Apple Music download | ~/Music/icloud_recovered/Radio Rothko [Mixed by Deadbeat].mp3 |
 | 159 | (none) | Tale Of Us Mind Against - Dark Sera In Verona Dystopian |  | 1:06:52 | iCloud / Apple Music download | ~/Music/icloud_recovered/Tale Of Us Mind Against - Dark Sera In Verona Dystopian.mp3 |
 | 160 | Drexciya | Lost Vessel [Re-Upload] |  | 5:48 | iCloud / Apple Music download | ~/Music/icloud_recovered/Drexciya - Lost Vessel [Re-Upload].mp3 |
@@ -291,20 +292,20 @@ Internet downloads are lossy: SoundCloud/Mixcloud/YouTube audio that was not alr
 | 168 | (none) | parabel-podcast-17-swedish-naan-boys |  | 59:05 | Internet download (SoundCloud) | ~/Music/internet_matches/parabel-podcast-17-swedish-naan-boys.m4a |
 | 169 | (none) | SubFM Roko AP 090814 |  | 42:35 | Internet download (SoundCloud) | ~/Music/internet_matches/SubFM Roko AP 090814.m4a |
 | 170 | (none) | THRMMIX2DSS320 |  | 1:09:39 | Internet download (SoundCloud) | ~/Music/internet_matches/DSS 005  Théorème.m4a |
-| 171 | Chris SSG | Chris SSG | Electronic Explorations - 390 | 1:54:23 | Internet download (SoundCloud) | ~/Music/internet_matches/Chris SSG - Chris SSG mnml.m4a |
-| 172 | Cio D`Or | tapentum lucidum  | Mix  | 59:44 | Internet download (SoundCloud) | ~/Music/internet_matches/Cio DOr - XLR8R 434 Podcast - Tapentum Lucidum.m4a |
-| 173 | Etapp Kyle | Electric Deluxe Podcast 159 |  | 57:52 | Internet download (SoundCloud) | ~/Music/internet_matches/Electric Deluxe Podcast 159 Etapp Kyle.m4a |
-| 174 | Giorgio Gigli | Smoke Machine Podcast 015 Giorgio Gigli |  | 1:04:26 | Internet download (SoundCloud) | ~/Music/internet_matches/Smoke Machine Podcast 015 Giorgio Gigli.m4a |
-| 175 | Jane Fitz, Eric Cloutier | Live at The Pickle Factory : 30.06.2017 | Jane Fitz B2B Eric Cloutier - All Vinyl, All Night | 3:01:27 | Internet download (SoundCloud) | ~/Music/internet_matches/Jane Fitz & Eric Cloutier - B2B Live at The Pickle Factory  30.06.2017.m4a |
-| 176 | Steve Bicknell | RA.582 Steve Bicknell - 2017.07.24 | Resident Advisor podcast | 59:40 | Internet download (SoundCloud) | ~/Music/internet_matches/RA.582 Steve Bicknell (1).m4a |
-| 177 | Steve Bicknell | Steve Bicknell Boiler Room Berlin DJ Set |  | 1:00:57 | Internet download (SoundCloud) | ~/Music/internet_matches/Steve Bicknell - Steve Bicknell Boiler Room Berlin DJ Set.m4a |
-| 178 | Steve Bicknell | TW022 - Steve Bicknell |  | 1:12:23 | Internet download (SoundCloud) | ~/Music/internet_matches/Steve Bicknell - TW022 - Steve Bicknell.mp3 |
+| 171 | Cio D`Or | tapentum lucidum  | Mix  | 59:44 | Internet download (SoundCloud) | ~/Music/internet_matches/Cio DOr - XLR8R 434 Podcast - Tapentum Lucidum.m4a |
+| 172 | Etapp Kyle | Electric Deluxe Podcast 159 |  | 57:52 | Internet download (SoundCloud) | ~/Music/internet_matches/Electric Deluxe Podcast 159 Etapp Kyle.m4a |
+| 173 | Giorgio Gigli | Smoke Machine Podcast 015 Giorgio Gigli |  | 1:04:26 | Internet download (SoundCloud) | ~/Music/internet_matches/Smoke Machine Podcast 015 Giorgio Gigli.m4a |
+| 174 | Jane Fitz, Eric Cloutier | Live at The Pickle Factory : 30.06.2017 | Jane Fitz B2B Eric Cloutier - All Vinyl, All Night | 3:01:27 | Internet download (SoundCloud) | ~/Music/internet_matches/Jane Fitz & Eric Cloutier - B2B Live at The Pickle Factory  30.06.2017.m4a |
+| 175 | Steve Bicknell | RA.582 Steve Bicknell - 2017.07.24 | Resident Advisor podcast | 59:40 | Internet download (SoundCloud) | ~/Music/internet_matches/RA.582 Steve Bicknell (1).m4a |
+| 176 | Steve Bicknell | Steve Bicknell Boiler Room Berlin DJ Set |  | 1:00:57 | Internet download (SoundCloud) | ~/Music/internet_matches/Steve Bicknell - Steve Bicknell Boiler Room Berlin DJ Set.m4a |
+| 177 | Steve Bicknell | TW022 - Steve Bicknell |  | 1:12:23 | Internet download (SoundCloud) | ~/Music/internet_matches/Steve Bicknell - TW022 - Steve Bicknell.mp3 |
+| 178 | Valerio Gomez de Ayala | Valerio Gomez de Ayala @ BPM Park - 04.06.16, Roma  | Dj set | 1:04:43 | Internet download (SoundCloud) | ~/Music/internet_matches/Valerio Gomez de Ayala  BPM Park - 04.06.16 Roma.m4a |
 | 179 | Valerio Gomez de Ayala | Valerio Gomez de Ayala @ BPM Park - 04.06.16, Roma  | Dj set | 1:04:43 | Internet download (SoundCloud) | ~/Music/internet_matches/Valerio Gomez de Ayala  BPM Park - 04.06.16 Roma.m4a |
-| 180 | Valerio Gomez de Ayala | Valerio Gomez de Ayala @ BPM Park - 04.06.16, Roma  | Dj set | 1:04:43 | Internet download (SoundCloud) | ~/Music/internet_matches/Valerio Gomez de Ayala  BPM Park - 04.06.16 Roma.m4a |
-| 181 | Various Artists | Reactor Room 0.6 | Reactor Room 0.6 | 1:01:53 | Internet download (SoundCloud) | ~/Music/internet_matches/Reactor Room 0.6 _ Dub Techno   Ambient Mix.m4a |
-| 182 | Ben Drayton | DownLowDisco-obscene-session-house-of-mince-feat-ben-drayton |  | 1:15:27 | Internet download (Mixcloud) | ~/Music/internet_matches/Ben Drayton - DownLowDisco-obscene-session-house-of-mince-feat-ben-drayton.m4a |
-| 183 | (none) | Dystopian Soundscapes DS003 [ambient dub techno] |  | 21:51 | Internet download (YouTube) | ~/Music/internet_matches/Dystopian Soundscapes DS003 [ambient dub techno].m4a |
-| 184 | (none) | Interstellar Serenity [Dub Techno Set] |  | 1:29:55 | Internet download (YouTube) | ~/Music/internet_matches/Interstellar Serenity [Dub Techno Set].m4a |
-| 185 | (none) | John Osborn Live @ Dommune |  | 52:23 | Internet download (YouTube) | ~/Music/internet_matches/John Osborn Live @ Dommune.m4a |
-| 186 | (none) | Neel×DOMMUNE |  | 2:28:44 | Internet download (YouTube) | ~/Music/internet_matches/Neel×DOMMUNE.m4a |
-| 187 | John Osborn, Chris SSG | Live @ Dommune 08.04.2015 | Dommune | 2:49:41 | Internet download (hearthis.at) | ~/Music/internet_matches/John Osborn, Chris SSG - chris ssgs mnml - Live @ Dommune 08.04.2015.mp3 |
+| 180 | Various Artists | Reactor Room 0.6 | Reactor Room 0.6 | 1:01:53 | Internet download (SoundCloud) | ~/Music/internet_matches/Reactor Room 0.6 _ Dub Techno   Ambient Mix.m4a |
+| 181 | Ben Drayton | DownLowDisco-obscene-session-house-of-mince-feat-ben-drayton |  | 1:15:27 | Internet download (Mixcloud) | ~/Music/internet_matches/Ben Drayton - DownLowDisco-obscene-session-house-of-mince-feat-ben-drayton.m4a |
+| 182 | (none) | Dystopian Soundscapes DS003 [ambient dub techno] |  | 21:51 | Internet download (YouTube) | ~/Music/internet_matches/Dystopian Soundscapes DS003 [ambient dub techno].m4a |
+| 183 | (none) | Interstellar Serenity [Dub Techno Set] |  | 1:29:55 | Internet download (YouTube) | ~/Music/internet_matches/Interstellar Serenity [Dub Techno Set].m4a |
+| 184 | (none) | John Osborn Live @ Dommune |  | 52:23 | Internet download (YouTube) | ~/Music/internet_matches/John Osborn Live @ Dommune.m4a |
+| 185 | (none) | Neel×DOMMUNE |  | 2:28:44 | Internet download (YouTube) | ~/Music/internet_matches/Neel×DOMMUNE.m4a |
+| 186 | John Osborn, Chris SSG | Live @ Dommune 08.04.2015 | Dommune | 2:49:41 | Internet download (hearthis.at) | ~/Music/internet_matches/John Osborn, Chris SSG - chris ssgs mnml - Live @ Dommune 08.04.2015.mp3 |
+| 187 | Chris SSG | Chris SSG | Electronic Explorations - 390 | 1:54:23 | Internet Archive (Wayback Machine original mp3) | ~/Music/internet_matches/Chris SSG - Chris SSG mnml.mp3 |
