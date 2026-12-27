@@ -17,3 +17,8 @@ __pycache__/
 
 # Bandcamp browser session (cookies) - never commit
 .bandcamp_profile/
+
+# Local-only notes and scripts (kept on disk, not in the repo)
+RESUME_APPLE_BUY_LIST.md
+RESUME_UNDERSCORE_AIFF_FETCH.md
+underscore*py
