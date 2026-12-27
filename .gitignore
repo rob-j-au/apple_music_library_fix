@@ -14,3 +14,6 @@ check_missing_files_not_moved_on_disk_or_icloud
 # Python / macOS noise
 __pycache__/
 .DS_Store
+
+# Bandcamp browser session (cookies) - never commit
+.bandcamp_profile/

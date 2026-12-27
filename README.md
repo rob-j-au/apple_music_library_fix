@@ -106,6 +106,58 @@ python3 link_matches.py link --quit-music
 
 `link` only touches tracks Music.app still reports as missing, so it is safe to re-run. Add `--relocate` to also repoint tracks that are already linked to a different file than the manifest's (e.g. tracks linked to files outside `matches/`). Options: `--manifest`, `--relocate`, `--skip-backup`, `-f/--force` (backup folder), `--library`, `--log-file`.
 
+## Upgrading the "_" playlists to AIFF
+
+[`underscore_aiff_fetch.py`](underscore_aiff_fetch.py) and [`underscore_aiff_relink.py`](underscore_aiff_relink.py) replace the lossy or non-AIFF files of every track in a playlist whose name starts with `_` with a bit-exact AIFF made from Deezer's FLAC, while keeping each track's **Date Added**.
+
+```sh
+cd /Users/$USER/code/local_mac/apple_music_library_fix
+# 1. Scan Music.app (read-only) -> ~/Music/underscore_playlist_aiffs/non_aiff_tracks.tsv
+python3 underscore_aiff_fetch.py --scan-only
+# 2. Search Deezer only (no download); review deezer_matches.tsv
+python3 underscore_aiff_fetch.py --dry-run [--limit 20]
+# 3. Search + download FLAC -> AIFF into ~/Music/underscore_playlist_aiffs, write manifest.tsv
+python3 underscore_aiff_fetch.py
+# 4. Preview the relink, then do it (backs up the library, relinks one canary track first)
+python3 underscore_aiff_relink.py --dry-run
+python3 underscore_aiff_relink.py --quit-music
+```
+
+**Fetch.** Lists the library tracks that are in a `_` playlist and are not AIFF files (MP3, AAC, WAV, Apple Lossless, ...), skips tracks longer than 20 minutes (`--max-minutes`; mixes and podcasts are not on Deezer), and searches Deezer with the same matcher as `deezer_fetch_missing.py` (artist, title, duration within 6 s). Each match is downloaded as FLAC and converted to AIFF with the same bit-exact check; the AIFF's length must be within 30 s of the library track (`--duration-tolerance`; the search itself still requires 6 s). Deezer serves FLAC for most but not all tracks: when it serves an MP3 instead, the track is dropped (`NO FLAC`), because only AIFF is wanted here. Re-running resumes: tracks already in `deezer_matches.tsv` are not searched again and existing AIFFs are skipped (`-f` redoes them; `--research` searches again). Output files:
+
+| File (in `~/Music/underscore_playlist_aiffs`) | Content |
+|---|---|
+| `non_aiff_tracks.tsv` | every non-AIFF track in a `_` playlist: ID, tags, kind, current file, Date Added, playlists |
+| `deezer_matches.tsv` | MATCH / NO MATCH per track, with Deezer's artist, title, album and duration, or the reason |
+| `<Artist> - <Name>.aiff` | the converted files |
+| `manifest.tsv` | persistent ID, new AIFF path, and the old kind, location and Date Added of each downloaded track |
+
+**Relink.** For each manifest row, sets the track's file location in Music.app to the AIFF (the track keeps its persistent ID, play count, rating and playlists; Music re-reads the file's tags, so title, artist and album may change). Music's AppleScript cannot set `date added`, so the script protects it instead: it backs up the library first (verified `ditto` copy), relinks **one canary track** and compares its Date Added before and after, and stops with the backup path if it changed. Every other track is checked the same way and any change is logged as `DATE CHANGED`. Tracks already linked to their AIFF are skipped, so it is safe to re-run. The old files are never deleted or modified. Options: `--dry-run`, `--limit N`, `--quit-music`, `--skip-backup`, `--skip-canary`, `-f/--force` (backup folder), `--manifest`, `--dir`, `--library`, `--log-file`.
+
+## Bandcamp purchases
+
+[`bandcamp_purchases.py`](bandcamp_purchases.py) logs in to Bandcamp, lists every purchase of your fan account and downloads each one as AIFF (`aiff-lossless`) into `~/Music/bandcamp_purchases/<Artist> - <Title>/`. [`bandcamp_match.py`](bandcamp_match.py) then compares those files with the Music.app library. [`bandcamp_fetch_missing.py`](bandcamp_fetch_missing.py) holds the shared login and collection code (and a `login` / `collection` command of its own). Only your own purchases are touched and nothing is bought. Needs `python3 -m pip install playwright && python3 -m playwright install chromium`.
+
+Bandcamp shows a browser check and a reCAPTCHA on its login form, so the scripts drive a **visible** Chromium window with a persistent profile in `.bandcamp_profile/` (git-ignored; it holds session cookies). Two ways to log in:
+
+- `bandcamp_username` / `bandcamp_password` in `local_config.json`: the script types them in and you solve the captcha (and 2FA, if set) in the window.
+- `bandcamp_identity_cookie` in `local_config.json`: the value of the `identity` cookie of bandcamp.com from your own, already logged-in browser. No captcha is needed while the cookie is valid; if Bandcamp stops accepting it the script falls back to the form.
+
+```sh
+cd /Users/$USER/code/local_mac/apple_music_library_fix
+python3 bandcamp_purchases.py --dry-run             # log in and list what would be downloaded
+python3 bandcamp_purchases.py --limit 1             # try one purchase
+python3 bandcamp_purchases.py                       # everything not done yet
+python3 bandcamp_purchases.py --only "Recondite"    # purchases whose artist or title contains the text
+python3 bandcamp_match.py plan                      # read-only: decide for every downloaded file
+python3 bandcamp_match.py apply --dry-run
+python3 bandcamp_match.py apply --quit-music        # backup, relink missing tracks, import new ones
+```
+
+**Download.** Albums arrive as a zip and are extracted flat; single tracks arrive as one file. Re-running skips finished purchases (a `.complete` marker per folder), never overwrites files without `-f/--force`, and records every purchase in `manifest.tsv`. **A purchase whose download link has expired is skipped** (status `EXPIRED`): Bandcamp then asks for the purchase e-mail address, which the script does not enter. Every audio file is checked with `ffprobe` to be PCM AIFF. Long file names are shortened without losing the extension.
+
+**Match.** Every downloaded file is compared with the library by artist and title (fuzzy) and length (3 s or 2 %): a library track whose file is missing is **relinked** (persistent ID, plays, ratings, playlists and Date Added kept; Date Added is checked on a canary track first, as in `underscore_aiff_relink.py`); a file that is not in the library at all is **imported**; tracks already in the library with a working file, cloud-only tracks, and tracks with the same title but a different length (`REVIEW`) are left alone and listed in `bandcamp_match_plan.tsv`. `apply` backs up the library first. Music.app copies imported files into its own media folder, so imported tracks exist twice (the download folder and the library).
+
 ## Local configuration (not committed)
 
 Machine-specific paths live in `local_config.json`, which is git-ignored. Copy the template and fill in your own paths:
@@ -118,5 +170,7 @@ cp local_config.example.json local_config.json
 |---|---|---|
 | `deemix_downloads_host` | `deezer_fetch_missing.py` | Host folder bind-mounted as `/downloads` in the Deemix container. |
 | `deemix_compose_dir` | `deezer_fetch_missing.py` | Folder with the Deemix `docker-compose.yml` (only used in the "API not reachable" hint). |
+| `bandcamp_username`, `bandcamp_password` | `bandcamp_*.py` | Bandcamp login for the form (you still solve the captcha). |
+| `bandcamp_identity_cookie` | `bandcamp_*.py` | Optional: your browser's Bandcamp `identity` cookie value, to log in without a captcha. Treat it like a password. |
 
 The scripts derive the Music folder from the current user (`getpass.getuser()`), so no username is hardcoded. `.gitignore` also excludes run logs, TSV/TXT scan output and `missing_deezer/`, because those contain home paths, persistent IDs and file locations.

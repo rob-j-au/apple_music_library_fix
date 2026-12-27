@@ -1,4 +1,7 @@
 {
   "deemix_downloads_host": "/Users/YOUR_USER/path/to/deemix_downloads",
-  "deemix_compose_dir": "/Users/YOUR_USER/path/to/deemix"
+  "deemix_compose_dir": "/Users/YOUR_USER/path/to/deemix",
+  "bandcamp_username": "YOUR_BANDCAMP_USERNAME",
+  "bandcamp_password": "YOUR_BANDCAMP_PASSWORD",
+  "bandcamp_identity_cookie": "OPTIONAL_VALUE_OF_YOUR_BROWSERS_bandcamp.com_identity_COOKIE"
 }
